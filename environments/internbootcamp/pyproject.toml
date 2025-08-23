@@ -1,11 +1,14 @@
 [project]
-name = "internbootcamp"
+name = "internbootcamp-verifier"
 description = "Your environment description here"
 tags = ["placeholder-tag", "train", "eval"]
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "verifiers>=0.1.2.post1",
+    "internbootcamp>=0.1.0",
+    "jsonlines",
+    "internbootcamp @ git+https://github.com/InternLM/InternBootcamp.git@a988759",
 ]
 
 [build-system]
@@ -14,3 +17,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build]
 include = ["internbootcamp.py"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
