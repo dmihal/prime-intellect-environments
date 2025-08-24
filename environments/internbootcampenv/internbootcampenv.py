@@ -21,6 +21,8 @@ from typing import Any, Dict, List, Optional
 import verifiers as vf
 from datasets import Dataset
 
+from internbootcamp import Game24bootcamp
+
 # Mock bootcamp classes for testing purposes
 # These will be replaced with actual imports when the package issues are resolved
 class MockBootcamp:
@@ -39,10 +41,6 @@ class MockBootcamp:
     def verify_score(self, text, identity):
         """Return mock verification score for testing."""
         return 0.0
-
-class Game24bootcamp(MockBootcamp):
-    """Mock Game24 bootcamp."""
-    pass
 
 class Sudokubootcamp(MockBootcamp):
     """Mock Sudoku bootcamp."""
@@ -135,6 +133,11 @@ def _create_real_bootcamp_data(bootcamp_name: str, n_examples: int, *, include_s
             # Keep the identity so the reward function can verify
             "ground_truth": identity,
             "data_source": bootcamp_name,
+            # Also place metadata in `info` so Verifiers forwards it to rewards
+            "info": {
+                "ground_truth": identity,
+                "data_source": bootcamp_name,
+            },
             # Some verifiers expect an 'answer' field even if unused.
             "answer": "",
         })
@@ -165,15 +168,36 @@ def _real_reward(
 
 
 def _real_reward_wrapper(
-    completion: str | List[Dict[str, Any]],
-    ground_truth: Dict[str, Any],
-    data_source: str,
-    answer: str,
-    state: Dict[str, Any],
+    parser: Any = None,
+    prompt: Any = None,
+    completion: Any = None,
+    answer: str = "",
+    state: Dict[str, Any] | None = None,
+    task: str = "default",
+    info: Dict[str, Any] | None = None,
     **kwargs: Any,
 ) -> float:
     """Wrapper to match verifiers calling convention."""
-    return _real_reward(completion, ground_truth, data_source, answer, state, **kwargs)
+    state = state or {}
+    info = info or {}
+    # Prefer info passed by Verifiers; fall back to state['info'] if needed
+    if not info and isinstance(state.get("info"), dict):
+        info = state.get("info", {})  # type: ignore
+
+    ground_truth = info.get("ground_truth")
+    data_source = info.get("data_source")
+
+    if ground_truth is None or data_source is None:
+        return 0.0
+
+    return _real_reward(
+        completion=completion,
+        ground_truth=ground_truth,
+        data_source=str(data_source),
+        answer=answer,
+        state=state,
+        **kwargs,
+    )
 
 
 def load_environment(
@@ -208,7 +232,8 @@ def load_environment(
     random.seed(seed)
 
     # Use provided bootcamps or defaults
-    names = bootcamps or BOOTCAMP_NAMES or ["Game24", "Sudoku", "CodeContest", "Go"]
+    # names = bootcamps or BOOTCAMP_NAMES or ["Game24", "Sudoku", "CodeContest", "Go"]
+    names = bootcamps or BOOTCAMP_NAMES or ["Game24"]
 
     # Always include a system prompt; use provided or default
     include_system_prompt = True
