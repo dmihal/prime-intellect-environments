@@ -19,21 +19,21 @@ Note: Currently using mock bootcamp classes for testing. Replace with actual imp
 
 import random
 from typing import Any, Dict, List, Optional
+import json
 
 import verifiers as vf
 from datasets import Dataset
 
-from internbootcamp import Game24bootcamp, Sudokubootcamp
+from internbootcamp import Game24bootcamp, Sudokubootcamp, Calcudokubootcamp
 
 # Available bootcamp classes
 BOOTCAMP_CLASSES = {
     'game24': Game24bootcamp,
     'sudoku': Sudokubootcamp,
+    'calcudoku': Calcudokubootcamp,
 }
 
-BOOTCAMP_NAMES = ["Game24", "Sudoku"]
-
-print("⚠️  Using mock bootcamp classes for testing. Replace with actual imports when package issues are resolved.")
+BOOTCAMP_NAMES = ["Game24", "Sudoku", "Calcudoku"]
 
 # Default instruction ensures models output a clearly delimited final answer.
 DEFAULT_SYSTEM_PROMPT = (
@@ -41,6 +41,17 @@ DEFAULT_SYSTEM_PROMPT = (
     "On the LAST line, put your final answer inside double square brackets: [[like this]]."
 )
 
+def _convert_to_serializable(obj):
+    """Convert objects to JSON-serializable format for PyArrow compatibility."""
+    if isinstance(obj, dict):
+        return {k: _convert_to_serializable(v) for k, v in obj.items()}
+    elif isinstance(obj, (list, tuple)):
+        return [_convert_to_serializable(item) for item in obj]
+    elif isinstance(obj, (int, float, str, bool, type(None))):
+        return obj
+    else:
+        # Convert any other objects to string representation
+        return str(obj)
 
 def _get_bootcamp(bootcamp_name: str):
     """Return a bootcamp instance by canonical name."""
@@ -69,20 +80,43 @@ def _create_real_bootcamp_data(bootcamp_name: str, n_examples: int, *, include_s
             messages.append({"role": "system", "content": DEFAULT_SYSTEM_PROMPT})
         messages.append({"role": "user", "content": prompt_text})
 
-        records.append({
+        # Create a record with serializable data types
+        # Keep prompt as a list but ensure all data is serializable
+        serializable_messages = []
+        for msg in messages:
+            serializable_msg = {}
+            for key, value in msg.items():
+                if isinstance(value, str):
+                    serializable_msg[key] = value
+                else:
+                    serializable_msg[key] = str(value)
+            serializable_messages.append(serializable_msg)
+        
+        # Convert identity to a simple dict structure
+        serializable_identity = {}
+        for key, value in identity.items():
+            if isinstance(value, dict):
+                serializable_identity[key] = {k: str(v) if not isinstance(v, (int, float, str, bool)) else v 
+                                            for k, v in value.items()}
+            elif isinstance(value, list):
+                serializable_identity[key] = [str(item) if not isinstance(item, (int, float, str, bool)) else item 
+                                            for item in value]
+            else:
+                serializable_identity[key] = str(value) if not isinstance(value, (int, float, str, bool)) else value
+        
+        record = {
             "id": f"{bootcamp_name}:{i}",
-            "prompt": messages,
-            # Keep the identity so the reward function can verify
-            "ground_truth": identity,
-            "data_source": bootcamp_name,
-            # Also place metadata in `info` so Verifiers forwards it to rewards
+            "prompt": serializable_messages,  # Keep as list but with serializable content
+            "ground_truth": serializable_identity,
+            "data_source": str(bootcamp_name),
             "info": {
-                "ground_truth": identity,
+                "ground_truth": serializable_identity,
                 "data_source": bootcamp_name,
             },
-            # Some verifiers expect an 'answer' field even if unused.
             "answer": "",
-        })
+        }
+        
+        records.append(record)
 
     return records
 
@@ -124,11 +158,6 @@ def _real_reward_wrapper(
     # Prefer info passed by Verifiers; fall back to state['info'] if needed
     if not info and isinstance(state.get("info"), dict):
         info = state.get("info", {})  # type: ignore
-
-    print("info")
-    print(info)
-    print("completion")
-    print(completion)
 
     ground_truth = info.get("ground_truth")
     data_source = info.get("data_source")
@@ -192,7 +221,34 @@ def load_environment(
         if r["prompt"] and r["prompt"][0]["role"] == "system":
             r["prompt"][0]["content"] = sys_prompt_text
 
-    ds = Dataset.from_list(all_records)
+    # Try to create dataset with explicit features to help PyArrow
+    try:
+        ds = Dataset.from_list(all_records)
+    except Exception as e:
+        print(f"Warning: Failed to create dataset with from_list: {e}")
+        print("Trying alternative approach with from_dict...")
+        
+        # Convert to a format that PyArrow can handle better
+        # Extract all unique keys and create a structured format
+        all_keys = set()
+        for record in all_records:
+            all_keys.update(record.keys())
+        
+        # Create a dict with lists for each key
+        structured_data = {key: [] for key in all_keys}
+        for record in all_records:
+            for key in all_keys:
+                if key in record:
+                    # Convert any remaining non-serializable data to strings
+                    try:
+                        json.dumps(record[key])
+                        structured_data[key].append(record[key])
+                    except (TypeError, ValueError):
+                        structured_data[key].append(str(record[key]))
+                else:
+                    structured_data[key].append("")
+        
+        ds = Dataset.from_dict(structured_data)
     rubric = vf.Rubric(funcs=[_real_reward_wrapper], weights=[1.0])
     env = vf.SingleTurnEnv(dataset=ds, rubric=rubric, rollouts_per_example=rollouts_per_example)
     return env
