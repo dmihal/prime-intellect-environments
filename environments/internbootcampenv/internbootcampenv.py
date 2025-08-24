@@ -24,16 +24,20 @@ import json
 import verifiers as vf
 from datasets import Dataset
 
-from internbootcamp import Game24bootcamp, Sudokubootcamp, Calcudokubootcamp
+from internbootcamp import Game24bootcamp, Sudokubootcamp, Calcudokubootcamp, Futoshikibootcamp, Skyscrapersbootcamp, Mazebootcamp, Slitherlinkbootcamp
 
 # Available bootcamp classes
 BOOTCAMP_CLASSES = {
     'game24': Game24bootcamp,
     'sudoku': Sudokubootcamp,
     'calcudoku': Calcudokubootcamp,
+    'futoshiki': Futoshikibootcamp,
+    'skyscrapers': Skyscrapersbootcamp,
+    'maze': Mazebootcamp,
+    'slitherlink': Slitherlinkbootcamp,
 }
 
-BOOTCAMP_NAMES = ["Game24", "Sudoku", "Calcudoku"]
+BOOTCAMP_NAMES = ["Game24", "Sudoku", "Calcudoku", "Futoshiki", "Skyscrapers", "Maze", "Slitherlink"]
 
 # Default instruction ensures models output a clearly delimited final answer.
 DEFAULT_SYSTEM_PROMPT = (
