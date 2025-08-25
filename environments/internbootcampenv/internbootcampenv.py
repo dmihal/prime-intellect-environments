@@ -81,14 +81,19 @@ def _get_bootcamp(bootcamp_name: str):
     available = ", ".join(_available_bootcamp_keys()) or "None (import errors)"
     raise ValueError(f"Unknown bootcamp: {bootcamp_name}. Available bootcamps: {available}")
 
-def _create_real_bootcamp_data(bootcamp_name: str, n_examples: int, *, include_system_prompt: bool) -> List[Dict[str, Any]]:
+def _create_real_bootcamp_data(
+    bootcamp_instance: internbootcamp.Basebootcamp,
+    n_examples: int,
+    *,
+    include_system_prompt: bool
+) -> List[Dict[str, Any]]:
     """Create dataset records using real InternBootcamp generators."""
     records: List[Dict[str, Any]] = []
-    bootcamp = _get_bootcamp(bootcamp_name)
+    # Use the passed bootcamp instance instead of creating a new one
 
     for i in range(n_examples):
-        identity = bootcamp.case_generator()
-        prompt_text = bootcamp.prompt_func(identity)
+        identity = bootcamp_instance.case_generator()
+        prompt_text = bootcamp_instance.prompt_func(identity)
 
         messages: List[Dict[str, str]] = []
         if include_system_prompt:
@@ -100,13 +105,13 @@ def _create_real_bootcamp_data(bootcamp_name: str, n_examples: int, *, include_s
         serializable_identity = _convert_to_serializable(identity)
 
         record = {
-            "id": f"{bootcamp_name}:{i}",
+            "id": f"{bootcamp_instance.__class__.__name__}:{i}",
             "prompt": serializable_messages,  # Keep as list but with serializable content
             "ground_truth": serializable_identity,
-            "data_source": str(bootcamp_name),
+            "data_source": str(bootcamp_instance.__class__.__name__),
             "info": {
                 "ground_truth": serializable_identity,
-                "data_source": bootcamp_name,
+                "data_source": bootcamp_instance.__class__.__name__,
             },
             "answer": "",
         }
@@ -114,42 +119,6 @@ def _create_real_bootcamp_data(bootcamp_name: str, n_examples: int, *, include_s
         records.append(record)
 
     return records
-
-
-def _real_reward(
-    completion: Any = None,
-    state: Dict[str, Any] | None = None,
-    info: Dict[str, Any] | None = None,
-    **kwargs: Any,
-) -> float:
-    """Use InternBootcamp's verify_score to compute a score.
-    
-    Handles both the verifiers calling convention and the actual reward computation.
-    """
-    state = state or {}
-    info = info or {}
-    # Prefer info passed by Verifiers; fall back to state['info'] if needed
-    if not info and isinstance(state.get("info"), dict):
-        info = state.get("info", {})  # type: ignore
-
-    ground_truth = info.get("ground_truth")
-    data_source = info.get("data_source")
-
-    if ground_truth is None or data_source is None:
-        print("ground_truth or data_source is None")
-        return 0.0
-
-    # Convert chat completion to plain text if needed
-    if isinstance(completion, list):
-        text = completion[-1]["content"] if completion else ""
-    else:
-        text = completion
-
-    # Reconstruct bootcamp by name and verify against the stored identity
-    bootcamp = _get_bootcamp(str(data_source))
-    identity = ground_truth
-    score = float(bootcamp.verify_score(text, identity))
-    return score
 
 
 def load_environment(
@@ -186,12 +155,15 @@ def load_environment(
     # Use provided bootcamp or default to Game24
     bootcamp_name = bootcamp or "Game24"
 
+    # Get the bootcamp instance once
+    bootcamp_instance = _get_bootcamp(bootcamp_name)
+
     # Always include a system prompt; use provided or default
     include_system_prompt = True
     sys_prompt_text = system_prompt or DEFAULT_SYSTEM_PROMPT
 
-    # Generate real data for the single bootcamp
-    all_records = _create_real_bootcamp_data(bootcamp_name, n_examples, include_system_prompt=include_system_prompt)
+    # Generate real data for the single bootcamp, passing the instance
+    all_records = _create_real_bootcamp_data(bootcamp_instance, n_examples, include_system_prompt=include_system_prompt)
     
     # Override the system content with the resolved system prompt text
     for r in all_records:
@@ -227,6 +199,40 @@ def load_environment(
         
         ds = Dataset.from_dict(structured_data)
 
-    rubric = vf.Rubric(funcs=[_real_reward], weights=[1.0])
+    def calculate_reward(
+        completion: Any = None,
+        state: Dict[str, Any] | None = None,
+        info: Dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> float:
+        """Use InternBootcamp's verify_score to compute a score.
+        
+        Handles both the verifiers calling convention and the actual reward computation.
+        """
+        state = state or {}
+        info = info or {}
+        # Prefer info passed by Verifiers; fall back to state['info'] if needed
+        if not info and isinstance(state.get("info"), dict):
+            info = state.get("info", {})  # type: ignore
+
+        ground_truth = info.get("ground_truth")
+        data_source = info.get("data_source")
+
+        if ground_truth is None or data_source is None:
+            print("ground_truth or data_source is None")
+            return 0.0
+
+        # Convert chat completion to plain text if needed
+        if isinstance(completion, list):
+            text = completion[-1]["content"] if completion else ""
+        else:
+            text = completion
+
+        # Use the bootcamp instance from the outer scope instead of recreating it
+        identity = ground_truth
+        score = float(bootcamp_instance.verify_score(text, identity))
+        return score
+
+    rubric = vf.Rubric(funcs=[calculate_reward], weights=[1.0])
     env = vf.SingleTurnEnv(dataset=ds, rubric=rubric, rollouts_per_example=rollouts_per_example)
     return env
