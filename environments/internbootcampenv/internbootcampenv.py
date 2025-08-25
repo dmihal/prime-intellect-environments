@@ -1,4 +1,3 @@
-
 """
 InternBootcamp Environment for Verifiers
 
@@ -20,122 +19,35 @@ Note: Currently using mock bootcamp classes for testing. Replace with actual imp
 import random
 from typing import Any, Dict, List, Optional
 import json
+import inspect
+import re
+import functools
 
 import verifiers as vf
 from datasets import Dataset
 
 import internbootcamp
 
-# Available bootcamp classes
-BOOTCAMP_CLASSES = {
-    'game24': internbootcamp.Game24bootcamp,
-    'sudoku': internbootcamp.Sudokubootcamp,
-    'calcudoku': internbootcamp.Calcudokubootcamp,
-    'futoshiki': internbootcamp.Futoshikibootcamp,
-    'skyscrapers': internbootcamp.Skyscrapersbootcamp,
-    'maze': internbootcamp.Mazebootcamp,
-    'slitherlink': internbootcamp.Slitherlinkbootcamp,
-    'kakurasu': internbootcamp.Kakurasubootcamp,
-    'nonograms': internbootcamp.Nonogramsbootcamp,
-    'hitori': internbootcamp.Hitoribootcamp,
-    'bridges': internbootcamp.Bridgesbootcamp,
-    'tents': internbootcamp.Tentsbootcamp,
-    'masyu': internbootcamp.MasyuV2bootcamp,
-    'aquarium': internbootcamp.Aquariumbootcamp,
-    'lightup': internbootcamp.LightUpbootcamp,
-    'heyawake': internbootcamp.Heyawakebootcamp,
-    'binairo': internbootcamp.Binairobootcamp,
-    'thermometers': internbootcamp.Thermometersbootcamp,
-    'minesweeper': internbootcamp.Minesweeperbootcamp,
-    'galaxies': internbootcamp.Galaxiesbootcamp,
-    'pipes': internbootcamp.Pipesbootcamp,
-    'tapa': internbootcamp.Tapabootcamp,
-    'kakuro': internbootcamp.Kakurobootcamp,
-    'killersudoku': internbootcamp.Killersudokubootcamp,
-    'shingoki': internbootcamp.Shingokibootcamp,
-    'stitches': internbootcamp.Stitchesbootcamp,
-    'dominosa': internbootcamp.Dominosabootcamp,
-    'go': internbootcamp.InternGObootcamp,
-    'codeio': internbootcamp.CodeIObootcamp,
-    'kodcode': internbootcamp.KodCodebootcamp,
-    'bigcodebench': internbootcamp.BigCodeBenchbootcamp,
-    'inchi2logp': internbootcamp.InChI2logPbootcamp,
-    'smiles2logp': internbootcamp.SMILES2logPbootcamp,
-    'earthdew2humidity': internbootcamp.Earthdew2humiditybootcamp,
-    'linearode': internbootcamp.LinearODEbootcamp,
-    # 'korlogic': internbootcamp.KorLogicbootcamp,
-    # 'korpuzzle': internbootcamp.KorPuzzlebootcamp,
-    'korpuzzleskysscrapers': internbootcamp.KorPuzzleSkyscrapersbootcamp,
-    'korpuzzlesudoku': internbootcamp.KorPuzzleSudokobootcamp,
-    'korpuzzlecampsite': internbootcamp.KorPuzzleCampsitebootcamp,
-    'korpuzzlemathpath': internbootcamp.KorPuzzleMathPathbootcamp,
-    'korpuzzlewordrootsandaffixes': internbootcamp.KorPuzzleWordRootsAndAffixesbootcamp,
-    'korpuzzlearrowmaze': internbootcamp.KorPuzzleArrowMazebootcamp,
-    'korpuzzlekukurasu': internbootcamp.KorPuzzleKukurasubootcamp,
-    'korpuzzlewordscapes': internbootcamp.KorPuzzleWordscapesbootcamp,
-    'korpuzzleminesweeper': internbootcamp.KorPuzzleMinesweeperbootcamp,
-    'korpuzzlewordladder': internbootcamp.KorPuzzleWordLadderbootcamp,
-    'korpuzzle24points': internbootcamp.KorPuzzle24Pointsbootcamp,
-    'korpuzzlewordbrainteasers': internbootcamp.KorPuzzleWordBrainTeasersbootcamp,
-    'korpuzzlewordsearch': internbootcamp.KorPuzzleWordSearchbootcamp,
-    'korpuzzlecalcudoko': internbootcamp.KorPuzzleCalcudokobootcamp,
-}
+def _canonical_key_from_class_name(cls_name: str) -> str:
+    """Convert a Bootcamp class name (e.g., 'InChI2logPbootcamp') to a canonical lookup key 'inchi2logp'."""
+    base = re.sub(r"bootcamp$", "", cls_name, flags=re.IGNORECASE)
+    return re.sub(r"[^0-9a-z]+", "", base.lower())
 
-BOOTCAMP_NAMES = [
-    "Game24",
-    "Sudoku",
-    "Calcudoku",
-    "Futoshiki",
-    "Skyscrapers",
-    "Maze",
-    "Slitherlink",
-    "Kakurasu",
-    "Nonograms",
-    "Hitori",
-    "Bridges",
-    "Tents",
-    "Masyu",
-    "Aquarium",
-    "LightUp",
-    "Heyawake",
-    "Binairo",
-    "Thermometers",
-    "Minesweeper",
-    "Galaxies",
-    "Pipes",
-    "Tapa",
-    "Kakuro",
-    "KillerSudoku",
-    "Shingoki",
-    "Stitches",
-    "Dominosa",
-    "Go",
-    "CodeIO",
-    "KodCode",
-    "BigCodeBench",
-    "InChI2logP",
-    "SMILES2logP",
-    "EarthDew2Humidity",
-    "LinearODE",
-    # "KorLogic",
-    # "KorPuzzle",
-    "KorPuzzleSkyscrapers",
-    "KorPuzzleSudoku",
-    "KorPuzzleCampsite",
-    "KorPuzzleMathPath",
-    "KorPuzzleWordRootsAndAffixes",
-    "KorPuzzleArrowMaze",
-    "KorPuzzleKukurasu",
-    "KorPuzzleWordscapes",
-    "KorPuzzleMinesweeper",
-    "KorPuzzleWordLadder",
-    "KorPuzzle24Points",
-    "KorPuzzleWordBrainTeasers",
-    "KorPuzzleWordSearch",
-    "KorPuzzleCalcudoko",
-]
+@functools.lru_cache(maxsize=1)
+def _discover_bootcamps() -> Dict[str, type]:
+    """Introspect the internbootcamp package to find all *bootcamp classes.
+    Returns a mapping from canonical key -> class.
+    """
+    mapping: Dict[str, type] = {}
+    for name, obj in vars(internbootcamp).items():
+        if inspect.isclass(obj) and name.lower().endswith("bootcamp"):
+            key = getattr(obj, "canonical_name", None) or _canonical_key_from_class_name(name)
+            mapping[key] = obj
+    return mapping
 
-# Default instruction ensures models output a clearly delimited final answer.
+def _available_bootcamp_keys() -> List[str]:
+    return sorted(_discover_bootcamps().keys())
+
 DEFAULT_SYSTEM_PROMPT = (
     "You are solving InternBootcamp puzzles. Think step by step.\n"
     "On the LAST line, put your final answer inside double square brackets: [[like this]]."
@@ -154,16 +66,25 @@ def _convert_to_serializable(obj):
         return str(obj)
 
 def _get_bootcamp(bootcamp_name: str):
-    """Return a bootcamp instance by canonical name."""
-    name = bootcamp_name.lower()
-    
-    # Check if the bootcamp class is available
-    if name in BOOTCAMP_CLASSES:
-        bootcamp_class = BOOTCAMP_CLASSES[name]
-        return bootcamp_class()
-    
-    # If no bootcamp found, provide helpful error message
-    available = ", ".join(BOOTCAMP_NAMES) if BOOTCAMP_NAMES else "None (import errors)"
+    """Return a bootcamp instance by canonical name.
+
+    The lookup is dynamic: we introspect `internbootcamp` for any class whose
+    name ends with 'bootcamp' (case-insensitive). We convert class names to
+    canonical keys by stripping the 'bootcamp' suffix and lowercasing, then
+    removing non-alphanumeric characters. For example:
+      - Game24bootcamp        -> 'game24'
+      - Sudokubootcamp        -> 'sudoku'
+      - InChI2logPbootcamp    -> 'inchi2logp'
+      - KorPuzzleSudokobootcamp -> 'korpuzzlesudoku'
+    """
+    # Normalize the requested name similarly (lowercase, strip non-alphanum)
+    key = re.sub(r"[^0-9a-z]+", "", bootcamp_name.lower())
+    classes = _discover_bootcamps()
+    if key in classes:
+        return classes[key]()
+
+    # Not found: build a helpful error with available options
+    available = ", ".join(_available_bootcamp_keys()) or "None (import errors)"
     raise ValueError(f"Unknown bootcamp: {bootcamp_name}. Available bootcamps: {available}")
 
 def _create_real_bootcamp_data(bootcamp_name: str, n_examples: int, *, include_system_prompt: bool) -> List[Dict[str, Any]]:
@@ -243,12 +164,8 @@ def _real_reward(
 
 
 def _real_reward_wrapper(
-    parser: Any = None,
-    prompt: Any = None,
     completion: Any = None,
-    answer: str = "",
     state: Dict[str, Any] | None = None,
-    task: str = "default",
     info: Dict[str, Any] | None = None,
     **kwargs: Any,
 ) -> float:
