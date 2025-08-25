@@ -161,33 +161,7 @@ def load_environment(
             r["prompt"][0]["content"] = sys_prompt_text
 
     # Try to create dataset with explicit features to help PyArrow
-    try:
-        ds = Dataset.from_list(all_records)
-    except Exception as e:
-        print(f"Warning: Failed to create dataset with from_list: {e}")
-        print("Trying alternative approach with from_dict...")
-        
-        # Convert to a format that PyArrow can handle better
-        # Extract all unique keys and create a structured format
-        all_keys = set()
-        for record in all_records:
-            all_keys.update(record.keys())
-        
-        # Create a dict with lists for each key
-        structured_data = {key: [] for key in all_keys}
-        for record in all_records:
-            for key in all_keys:
-                if key in record:
-                    # Convert any remaining non-serializable data to strings
-                    try:
-                        json.dumps(record[key])
-                        structured_data[key].append(record[key])
-                    except (TypeError, ValueError):
-                        structured_data[key].append(str(record[key]))
-                else:
-                    structured_data[key].append("")
-        
-        ds = Dataset.from_dict(structured_data)
+    ds = Dataset.from_list(all_records)
 
     def calculate_reward(
         completion: Any = None,
