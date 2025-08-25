@@ -49,16 +49,21 @@ def _available_bootcamp_keys() -> List[str]:
     return sorted(_discover_bootcamps().keys())
 
 DEFAULT_SYSTEM_PROMPT = (
-    "You are solving InternBootcamp puzzles. Think step by step.\n"
-    "On the LAST line, put your final answer inside double square brackets: [[like this]]."
+    "Think step by step to solve the puzzle.\n"
 )
 
 def _convert_to_serializable(obj):
     """Convert objects to JSON-serializable format for PyArrow compatibility."""
+    import dataclasses
+    import numpy as np
     if isinstance(obj, dict):
         return {k: _convert_to_serializable(v) for k, v in obj.items()}
-    elif isinstance(obj, (list, tuple)):
+    elif isinstance(obj, (list, tuple, set)):
         return [_convert_to_serializable(item) for item in obj]
+    elif dataclasses.is_dataclass(obj):
+        return _convert_to_serializable(dataclasses.asdict(obj))
+    elif isinstance(obj, (np.generic,)):
+        return obj.item()
     elif isinstance(obj, (int, float, str, bool, type(None))):
         return obj
     else:
@@ -101,30 +106,10 @@ def _create_real_bootcamp_data(bootcamp_name: str, n_examples: int, *, include_s
             messages.append({"role": "system", "content": DEFAULT_SYSTEM_PROMPT})
         messages.append({"role": "user", "content": prompt_text})
 
-        # Create a record with serializable data types
-        # Keep prompt as a list but ensure all data is serializable
-        serializable_messages = []
-        for msg in messages:
-            serializable_msg = {}
-            for key, value in msg.items():
-                if isinstance(value, str):
-                    serializable_msg[key] = value
-                else:
-                    serializable_msg[key] = str(value)
-            serializable_messages.append(serializable_msg)
-        
-        # Convert identity to a simple dict structure
-        serializable_identity = {}
-        for key, value in identity.items():
-            if isinstance(value, dict):
-                serializable_identity[key] = {k: str(v) if not isinstance(v, (int, float, str, bool)) else v 
-                                            for k, v in value.items()}
-            elif isinstance(value, list):
-                serializable_identity[key] = [str(item) if not isinstance(item, (int, float, str, bool)) else item 
-                                            for item in value]
-            else:
-                serializable_identity[key] = str(value) if not isinstance(value, (int, float, str, bool)) else value
-        
+        # Use the improved _convert_to_serializable for both messages and identity
+        serializable_messages = _convert_to_serializable(messages)
+        serializable_identity = _convert_to_serializable(identity)
+
         record = {
             "id": f"{bootcamp_name}:{i}",
             "prompt": serializable_messages,  # Keep as list but with serializable content
