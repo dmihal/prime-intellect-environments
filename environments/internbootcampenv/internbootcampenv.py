@@ -91,6 +91,8 @@ def _create_real_bootcamp_data(
     records: List[Dict[str, Any]] = []
     # Use the passed bootcamp instance instead of creating a new one
 
+    bootcamp_name = bootcamp_instance.__class__.__name__
+
     for i in range(n_examples):
         identity = bootcamp_instance.case_generator()
         prompt_text = bootcamp_instance.prompt_func(identity)
@@ -105,13 +107,9 @@ def _create_real_bootcamp_data(
         serializable_identity = _convert_to_serializable(identity)
 
         record = {
-            "id": f"{bootcamp_instance.__class__.__name__}:{i}",
             "prompt": serializable_messages,  # Keep as list but with serializable content
-            "ground_truth": serializable_identity,
-            "data_source": str(bootcamp_instance.__class__.__name__),
             "info": {
-                "ground_truth": serializable_identity,
-                "data_source": bootcamp_instance.__class__.__name__,
+                "identity": serializable_identity,
             },
             "answer": "",
         }
@@ -132,15 +130,7 @@ def load_environment(
     """Create a Verifiers SingleTurn environment with real InternBootcamp data.
 
     Args:
-        bootcamp: Single bootcamp name to use. Supports:
-                   - Core puzzles: "Game24", "Sudoku", "Calcudoku", "Futoshiki", "Skyscrapers", "Maze", "Slitherlink"
-                   - Advanced puzzles: "Kakurasu", "Nonograms", "Hitori", "Bridges", "Tents", "Masyu", "Aquarium", "LightUp", "Heyawake", "Binairo", "Thermometers", "Minesweeper", "Galaxies", "Pipes", "Tapa", "Kakuro", "KillerSudoku", "Shingoki", "Stitches", "Dominosa"
-                   - Games: "Go"
-                   - Code problems: "CodeIO", "KodCode", "BigCodeBench"
-                   - Chemistry: "InChI2logP", "SMILES2logP", "EarthDew2Humidity", "LinearODE"
-                   - Korean logic: "KorLogic", "KorPuzzle", "KorSkyscrapers", "KorSudoku", "KorCampsite", "KorMathPath", "KorWordRoots", "KorArrowMaze", "KorKukurasu", "KorWordscapes", "KorMinesweeper", "KorWordLadder", "Kor24Points", "KorWordBrain", "KorWordSearch", "KorCalcudoku"
-                   - Codeforces problems: "A1", "A2", "B1", "B2", "C1", "C2", "D1", "D2", "E1", "E2", "F1", "F2", "G1" and many more
-                   If omitted, uses "Game24" as default.
+        bootcamp: Single bootcamp name to use. If omitted, uses "Game24" as default.
         n_examples: Number of generated items for the bootcamp.
         seed: RNG seed used for stable sampling.
         system_prompt: Optional system instruction. If omitted, uses default.
@@ -201,25 +191,18 @@ def load_environment(
 
     def calculate_reward(
         completion: Any = None,
-        state: Dict[str, Any] | None = None,
         info: Dict[str, Any] | None = None,
-        **kwargs: Any,
     ) -> float:
         """Use InternBootcamp's verify_score to compute a score.
         
         Handles both the verifiers calling convention and the actual reward computation.
         """
-        state = state or {}
         info = info or {}
-        # Prefer info passed by Verifiers; fall back to state['info'] if needed
-        if not info and isinstance(state.get("info"), dict):
-            info = state.get("info", {})  # type: ignore
 
-        ground_truth = info.get("ground_truth")
-        data_source = info.get("data_source")
+        identity = info.get("identity")
 
-        if ground_truth is None or data_source is None:
-            print("ground_truth or data_source is None")
+        if identity is None:
+            print("identity is None")
             return 0.0
 
         # Convert chat completion to plain text if needed
@@ -228,8 +211,6 @@ def load_environment(
         else:
             text = completion
 
-        # Use the bootcamp instance from the outer scope instead of recreating it
-        identity = ground_truth
         score = float(bootcamp_instance.verify_score(text, identity))
         return score
 
