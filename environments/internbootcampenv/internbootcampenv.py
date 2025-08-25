@@ -1,19 +1,8 @@
 """
 InternBootcamp Environment for Verifiers
+========================================
 
-This environment provides access to InternBootcamp evaluation types, but only ONE bootcamp at a time
-to ensure consistent data formats and avoid PyArrow serialization errors.
-
-Available bootcamp types:
-1. Core Mathematical Puzzles: Game24, Sudoku, Calcudoku, Futoshiki, Skyscrapers, Maze, Slitherlink
-2. Advanced Logic Puzzles: Kakurasu, Nonograms, Hitori, Bridges, Tents, Masyu, Aquarium, LightUp, Heyawake, Binairo, Thermometers, Minesweeper, Galaxies, Pipes, Tapa, Kakuro, KillerSudoku, Shingoki, Stitches, Dominosa
-3. Games: Go (InternGo)
-4. Code Problems: CodeIO, KodCode, BigCodeBench
-5. Chemistry: InChI2logP, SMILES2logP, EarthDew2Humidity, LinearODE
-6. Korean Logic: Comprehensive set of Korean logic and puzzle problems
-7. Codeforces Problems: A-F difficulty levels with hundreds of algorithmic problems
-
-Note: Currently using mock bootcamp classes for testing. Replace with actual imports when package issues are resolved.
+Provides access to InternBootcamp evaluations.
 """
 
 import random
@@ -128,33 +117,15 @@ def _create_real_bootcamp_data(bootcamp_name: str, n_examples: int, *, include_s
 
 
 def _real_reward(
-    completion: str | List[Dict[str, Any]],
-    ground_truth: Dict[str, Any],
-    data_source: str,
-    state: Dict[str, Any],
-    **kwargs: Any,
-) -> float:
-    """Use InternBootcamp's verify_score to compute a score."""
-    # Convert chat completion to plain text if needed
-    if isinstance(completion, list):
-        text = completion[-1]["content"] if completion else ""
-    else:
-        text = completion
-
-    # Reconstruct bootcamp by name and verify against the stored identity
-    bootcamp = _get_bootcamp(data_source)
-    identity = ground_truth
-    score = float(bootcamp.verify_score(text, identity))
-    return score
-
-
-def _real_reward_wrapper(
     completion: Any = None,
     state: Dict[str, Any] | None = None,
     info: Dict[str, Any] | None = None,
     **kwargs: Any,
 ) -> float:
-    """Wrapper to match verifiers calling convention."""
+    """Use InternBootcamp's verify_score to compute a score.
+    
+    Handles both the verifiers calling convention and the actual reward computation.
+    """
     state = state or {}
     info = info or {}
     # Prefer info passed by Verifiers; fall back to state['info'] if needed
@@ -168,13 +139,17 @@ def _real_reward_wrapper(
         print("ground_truth or data_source is None")
         return 0.0
 
-    return _real_reward(
-        completion=completion,
-        ground_truth=ground_truth,
-        data_source=str(data_source),
-        state=state,
-        **kwargs,
-    )
+    # Convert chat completion to plain text if needed
+    if isinstance(completion, list):
+        text = completion[-1]["content"] if completion else ""
+    else:
+        text = completion
+
+    # Reconstruct bootcamp by name and verify against the stored identity
+    bootcamp = _get_bootcamp(str(data_source))
+    identity = ground_truth
+    score = float(bootcamp.verify_score(text, identity))
+    return score
 
 
 def load_environment(
@@ -251,6 +226,7 @@ def load_environment(
                     structured_data[key].append("")
         
         ds = Dataset.from_dict(structured_data)
-    rubric = vf.Rubric(funcs=[_real_reward_wrapper], weights=[1.0])
+
+    rubric = vf.Rubric(funcs=[_real_reward], weights=[1.0])
     env = vf.SingleTurnEnv(dataset=ds, rubric=rubric, rollouts_per_example=rollouts_per_example)
     return env
